@@ -25,6 +25,8 @@ export default defineConfig(({ mode }) => {
   const serverPort = env.SERVER_PORT || env.PORT || 3001
 
   return {
+    // Relative base so one build works at the domain root and under a path prefix (BASE_PATH).
+    base: './',
     plugins: [react()],
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version)

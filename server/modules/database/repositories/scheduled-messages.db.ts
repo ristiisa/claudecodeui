@@ -78,6 +78,15 @@ export const scheduledMessagesDb = {
    * message up instead of skipping it. Doing it in one transaction is what
    * stops two overlapping polls from sending the same message twice.
    */
+  /** Earliest pending send time (ISO), or null. Used by the idle-stop proxy to wake the container in time. */
+  nextPendingAt(): string | null {
+    const db = getConnection();
+    const row = db
+      .prepare(`SELECT MIN(scheduled_for) AS next FROM scheduled_messages WHERE status = 'pending'`)
+      .get() as { next: string | null } | undefined;
+    return row?.next ?? null;
+  },
+
   claimDue(now: Date, skipSessionIds: ReadonlySet<string> = new Set()): ScheduledMessageRow[] {
     const db = getConnection();
     const nowIso = now.toISOString();

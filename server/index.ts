@@ -15,6 +15,7 @@ import {
     initializeSessionsWatcher,
     providerRuntimeService,
     reapOrphanedOpenCodeServers,
+    sessionsService,
 } from '@/modules/providers/index.js';
 import { chatRunRegistry, createWebSocketServer } from '@/modules/websocket/index.js';
 
@@ -54,7 +55,8 @@ import { fileTreeRoutes } from './modules/file-tree/index.js';
 import { worktreesRoutes } from './modules/worktrees/index.js';
 import browserUseMcpRoutes from './modules/browser-use/browser-use-mcp.routes.js';
 import { browserUseService } from './modules/browser-use/browser-use.service.js';
-import { initializeDatabase, sessionsDb } from './modules/database/index.js';
+import { initializeDatabase, scheduledMessagesDb, sessionsDb } from './modules/database/index.js';
+import { listBusyClaudeCliSessions } from './modules/providers/services/claude-cli-liveness.service.js';
 import { configureWebPush } from './modules/notifications/index.js';
 
 const __dirname = getModuleDirectory(import.meta.url);
@@ -160,6 +162,54 @@ app.get('/health', (req, res) => {
     });
 });
 
+// Busy probe for an idle-stop proxy (no authentication; reports counts only).
+// busy=true while any chat run, background task or Claude CLI turn is in progress.
+// nextScheduledAt lets the proxy wake the container for a pending scheduled message.
+app.get('/healthz/busy', async (req, res) => {
+    try {
+        const [running, cli] = await Promise.all([
+            sessionsService.listRunningSessions(),
+            listBusyClaudeCliSessions(),
+        ]);
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+            busy: running.length > 0 || cli.length > 0,
+            runs: running.length,
+            cliTurns: cli.length,
+            nextScheduledAt: scheduledMessagesDb.nextPendingAt(),
+        });
+    } catch (error) {
+        // Fail safe: an error must never let the proxy stop a working container.
+        res.status(500).json({ busy: true, error: String(error) });
+    }
+});
+
+// Base path support: BASE_PATH=/eneli when a proxy serves this instance under a
+// path prefix (the proxy strips the prefix before forwarding). index.html gets a
+// <base href> and a small shim that prefixes root-absolute URLs the client builds.
+const BASE_PATH = (process.env.BASE_PATH || '').replace(/\/+$/, '');
+const BASE_SHIM = `<script>(function(){var P=${JSON.stringify(BASE_PATH)};window.__ROUTER_BASENAME__=P||'';if(!P)return;
+function fx(u){if(typeof u!=='string'||u.charAt(0)!=='/'||u.charAt(1)==='/')return u;if(u===P||u.indexOf(P+'/')===0||u.indexOf(P+'?')===0)return u;return P+u;}
+function fu(u){if(typeof u!=='string')return u;var m=/^(wss?|https?):\\/\\/([^/]+)(\\/.*)?$/.exec(u);if(m&&m[2]===location.host)return m[1]+'://'+m[2]+fx(m[3]||'/');return fx(u);}
+var of=window.fetch;window.fetch=function(i,o){if(typeof i==='string')i=fu(i);else if(i instanceof URL)i=fu(i.href);return of.call(this,i,o);};
+var ox=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=fu(typeof u==='string'?u:String(u));return ox.apply(this,arguments);};
+var OW=window.WebSocket;function W(u,p){return p===undefined?new OW(fu(String(u))):new OW(fu(String(u)),p);}W.prototype=OW.prototype;['CONNECTING','OPEN','CLOSING','CLOSED'].forEach(function(k){W[k]=OW[k];});window.WebSocket=W;
+if(window.EventSource){var OE=window.EventSource;var E=function(u,c){return new OE(fu(String(u)),c);};E.prototype=OE.prototype;['CONNECTING','OPEN','CLOSED'].forEach(function(k){E[k]=OE[k];});window.EventSource=E;}
+var oo=window.open;window.open=function(u){if(typeof u==='string')arguments[0]=fu(u);return oo.apply(this,arguments);};
+var sa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(n,v){if((n==='src'||n==='href'||n==='action'||n==='poster')&&typeof v==='string')v=fu(v);return sa.call(this,n,v);};
+[[HTMLImageElement,'src'],[HTMLAnchorElement,'href'],[HTMLSourceElement,'src'],[HTMLMediaElement,'src'],[HTMLIFrameElement,'src'],[HTMLLinkElement,'href'],[HTMLScriptElement,'src']].forEach(function(e){var d=Object.getOwnPropertyDescriptor(e[0].prototype,e[1]);if(!d||!d.set)return;Object.defineProperty(e[0].prototype,e[1],{configurable:true,enumerable:d.enumerable,get:d.get,set:function(v){d.set.call(this,fu(String(v)));}});});
+})();</script>`;
+let indexHtmlCache: { mtimeMs: number; html: string } | null = null;
+function renderIndexHtml(indexPath: string): string {
+    const mtimeMs = fs.statSync(indexPath).mtimeMs;
+    if (indexHtmlCache && indexHtmlCache.mtimeMs === mtimeMs) return indexHtmlCache.html;
+    const raw = fs.readFileSync(indexPath, 'utf8');
+    const head = `<base href="${BASE_PATH}/">${BASE_SHIM}`;
+    const html = raw.replace(/<head>/i, `<head>${head}`);
+    indexHtmlCache = { mtimeMs, html };
+    return html;
+}
+
 // Optional API key validation (if configured)
 app.use('/api', validateApiKey);
 
@@ -221,6 +271,7 @@ app.use(express.static(path.join(APP_ROOT, 'public')));
 // Static files served after API routes
 // Add cache control: HTML files should not be cached, but assets can be cached
 app.use(express.static(path.join(APP_ROOT, 'dist'), {
+    index: false,
     setHeaders: (res, filePath) => {
         if (filePath.endsWith('.html')) {
             // Prevent HTML caching to avoid service worker issues after builds
@@ -258,7 +309,7 @@ app.get('*', (req, res) => {
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.setHeader('Pragma', 'no-cache');
         res.setHeader('Expires', '0');
-        res.sendFile(indexPath);
+        res.type("html").send(renderIndexHtml(indexPath));
     } else {
         // In development, redirect to Vite dev server only if dist doesn't exist
         const redirectHost = getConnectableHost(req.hostname);

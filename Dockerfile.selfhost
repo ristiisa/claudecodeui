@@ -1,0 +1,25 @@
+# Self-hosted image built from this fork (base-path + busy-probe changes).
+FROM node:22-bookworm-slim AS build
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3 make g++ git ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY package.json package-lock.json ./
+ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1 PUPPETEER_SKIP_DOWNLOAD=1
+RUN npm ci --ignore-scripts
+COPY . .
+RUN npm run build && npm pack --ignore-scripts --pack-destination /out && ls -la /out
+
+FROM node:22-bookworm-slim
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends git openssh-client ca-certificates curl python3 make g++ procps less \
+  && rm -rf /var/lib/apt/lists/*
+COPY --from=build /out/*.tgz /tmp/cloudcli.tgz
+RUN npm install -g /tmp/cloudcli.tgz @anthropic-ai/claude-code \
+  && npm cache clean --force && rm /tmp/cloudcli.tgz
+ENV PORT=3001 SERVER_PORT=3001 HOST=0.0.0.0 WORKSPACES_ROOT=/home/node/workspace DISABLE_AUTOUPDATER=1
+USER node
+RUN mkdir -p /home/node/workspace
+WORKDIR /home/node/workspace
+EXPOSE 3001
+CMD ["cloudcli"]
