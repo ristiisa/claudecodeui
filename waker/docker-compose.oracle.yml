@@ -1,0 +1,61 @@
+# Oracle box: ~/cloudcli/docker-compose.yml
+# waker is always on and routes code.ristiisa.com by path; the CloudCLI containers
+# are started by the waker on demand and stopped when idle (restart: "no").
+name: cloudcli
+
+services:
+  waker:
+    build: ./src/waker
+    image: cloudcli-waker:local
+    container_name: cloudcli-waker
+    restart: unless-stopped
+    environment:
+      IDLE_MINUTES: "15"
+      ROUTES: '[{"prefix":"/eneli","container":"cloudcli-eneli","port":3001},{"prefix":"","container":"cloudcli-silver","port":3001}]'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - waker-data:/data
+    networks: [coolify]
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=coolify
+      - traefik.http.routers.cloudcli-waker.rule=Host(`${CODE_HOST:-code.ristiisa.com}`)
+      - traefik.http.routers.cloudcli-waker.entrypoints=https
+      - traefik.http.routers.cloudcli-waker.tls=true
+      - traefik.http.routers.cloudcli-waker.tls.certresolver=letsencrypt
+      - traefik.http.middlewares.cloudcli-waker-redirect.redirectscheme.scheme=https
+      - traefik.http.routers.cloudcli-waker-http.rule=Host(`${CODE_HOST:-code.ristiisa.com}`)
+      - traefik.http.routers.cloudcli-waker-http.entrypoints=http
+      - traefik.http.routers.cloudcli-waker-http.middlewares=cloudcli-waker-redirect
+      - traefik.http.services.cloudcli-waker.loadbalancer.server.port=8080
+
+  silver:
+    image: cloudcli-fork:local
+    container_name: cloudcli-silver
+    restart: "no"
+    volumes:
+      - silver-home:/home/node
+    networks: [coolify]
+    labels: [traefik.enable=false]
+
+  eneli:
+    image: cloudcli-fork:local
+    container_name: cloudcli-eneli
+    restart: "no"
+    environment:
+      BASE_PATH: /eneli
+    volumes:
+      - eneli-home:/home/node
+    networks: [coolify]
+    labels: [traefik.enable=false]
+
+volumes:
+  waker-data:
+  eneli-home:
+  silver-home:
+    external: true
+    name: ${SILVER_VOLUME:-tmd2c0wnd2jummxbpnxenoks-cloudcli-home}
+
+networks:
+  coolify:
+    external: true
