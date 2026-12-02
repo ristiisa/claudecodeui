@@ -10,7 +10,7 @@ services:
     container_name: cloudcli-waker
     restart: unless-stopped
     environment:
-      IDLE_MINUTES: "15"
+      IDLE_MINUTES: "${IDLE_MINUTES:-15}"
       ROUTES: '[{"prefix":"/eneli","container":"cloudcli-eneli","port":3001},{"prefix":"","container":"cloudcli-silver","port":3001}]'
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
