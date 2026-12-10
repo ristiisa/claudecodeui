@@ -15,6 +15,10 @@ export { sessionsService } from './services/sessions.service.js';
 // OpenCode turn servers a killed CloudCLI process left running.
 export { reapOrphanedOpenCodeServers } from './list/opencode/opencode-runtime.provider.js';
 
+// countBusyAgyConversations: used by the server entrypoint's busy probe, so an
+// idle-stopper never stops the container while agy (chat or terminal) works.
+export { countBusyAgyConversations } from './list/agy/agy-session-synchronizer.provider.js';
+
 // resolveCodexCommandLine: used by the websocket module's Shell tab to start
 // the same Codex install that chats run.
 export { resolveCodexCommandLine } from './list/codex/codex-cli.js';

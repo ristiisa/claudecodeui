@@ -495,6 +495,27 @@ const addProviderModelEffortColumns = (db: Database): void => {
   addColumnToTableIfNotExists(db, 'provider_models', columnNames, 'effort_default', 'TEXT DEFAULT NULL');
 };
 
+/**
+ * Rebuilds the custom-model library when its provider CHECK predates a newly
+ * added provider (agy). SQLite cannot alter a CHECK, so rows are copied into
+ * a table created from the current schema.
+ */
+const widenProviderModelsProviderCheck = (db: Database): void => {
+  const row = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'provider_models'")
+    .get() as { sql?: string } | undefined;
+  if (!row?.sql || row.sql.includes("'agy'")) {
+    return;
+  }
+  const columns = getTableInfo(db, 'provider_models').map((column) => column.name).join(', ');
+  db.transaction(() => {
+    db.exec('ALTER TABLE provider_models RENAME TO provider_models_old');
+    db.exec(PROVIDER_MODELS_TABLE_SCHEMA_SQL);
+    db.exec(`INSERT INTO provider_models (${columns}) SELECT ${columns} FROM provider_models_old`);
+    db.exec('DROP TABLE provider_models_old');
+  })();
+};
+
 const ensureProjectsForSessionPaths = (db: Database): void => {
   if (!tableExists(db, 'sessions')) {
     return;
@@ -543,6 +564,11 @@ export const runMigrations = (db: Database) => {
       ON provider_models(provider, sort_order, id)
     `);
     addProviderModelEffortColumns(db);
+    widenProviderModelsProviderCheck(db);
+    db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_provider_models_provider_order
+      ON provider_models(provider, sort_order, id)
+    `);
     db.exec(USER_PREFERENCES_TABLE_SCHEMA_SQL);
     db.exec(SESSION_DRAFTS_TABLE_SCHEMA_SQL);
     db.exec(SUPERSEDED_PROVIDER_SESSIONS_TABLE_SCHEMA_SQL);

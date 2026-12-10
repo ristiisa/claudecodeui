@@ -16,6 +16,7 @@ import {
     providerRuntimeService,
     reapOrphanedOpenCodeServers,
     sessionsService,
+    countBusyAgyConversations,
 } from '@/modules/providers/index.js';
 import { chatRunRegistry, createWebSocketServer } from '@/modules/websocket/index.js';
 
@@ -171,11 +172,13 @@ app.get('/healthz/busy', async (req, res) => {
             sessionsService.listRunningSessions(),
             listBusyClaudeCliSessions(),
         ]);
+        const agyTurns = countBusyAgyConversations();
         res.setHeader('Cache-Control', 'no-store');
         res.json({
-            busy: running.length > 0 || cli.length > 0,
+            busy: running.length > 0 || cli.length > 0 || agyTurns > 0,
             runs: running.length,
             cliTurns: cli.length,
+            agyTurns,
             nextScheduledAt: scheduledMessagesDb.nextPendingAt(),
         });
     } catch (error) {

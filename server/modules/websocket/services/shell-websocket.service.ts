@@ -255,6 +255,13 @@ function buildShellCommand(
     return otherProgram(codex);
   }
 
+  if (provider === 'agy') {
+    if (resumeSessionId) {
+      return otherProgram(`agy --conversation "${resumeSessionId}"`);
+    }
+    return otherProgram(initialCommand || 'agy');
+  }
+
   if (provider === 'opencode') {
     if (resumeSessionId) {
       return otherProgram(`opencode --session "${resumeSessionId}"`);
@@ -801,6 +808,8 @@ export function handleShellConnection(
                 ? 'Codex'
                 : provider === 'opencode'
                     ? 'OpenCode'
+                    : provider === 'agy'
+                      ? 'Antigravity'
                   : 'Claude';
           welcomeMsg = hasSession && resumeSessionId
             ? `\x1b[36mResuming ${providerName} session ${resumeSessionId} in: ${projectPath}\x1b[0m\r\n`

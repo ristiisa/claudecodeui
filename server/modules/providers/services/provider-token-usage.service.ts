@@ -6,6 +6,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 
 import { sessionsDb } from '@/modules/database/index.js';
+import { readAgyTokenUsage } from '@/modules/providers/list/agy/agy-runtime.provider.js';
 import type { AnyRecord } from '@/shared/types.js';
 import { AppError, getOpenCodeDatabasePath } from '@/shared/utils.js';
 
@@ -454,6 +455,10 @@ export function createProviderTokenUsageService(
           unsupported: true,
           message: 'Token usage tracking not available for Cursor sessions',
         };
+      }
+
+      if (session.provider === 'agy') {
+        return readAgyTokenUsage(providerSessionId);
       }
 
       if (session.provider === 'opencode') {

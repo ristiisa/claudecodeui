@@ -17,6 +17,10 @@ RUN apt-get update \
 COPY --from=build /out/*.tgz /tmp/cloudcli.tgz
 RUN npm install -g /tmp/cloudcli.tgz @anthropic-ai/claude-code \
   && npm cache clean --force && rm /tmp/cloudcli.tgz
+# Antigravity CLI (agy provider). A copy the user installs later in
+# ~/.local/bin (persistent volume) takes precedence, see resolveAgyCommand.
+RUN curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin \
+  && /usr/local/bin/agy --version
 ENV PORT=3001 SERVER_PORT=3001 HOST=0.0.0.0 WORKSPACES_ROOT=/home/node/workspace DISABLE_AUTOUPDATER=1
 USER node
 RUN mkdir -p /home/node/workspace
